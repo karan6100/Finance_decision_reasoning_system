@@ -29,6 +29,46 @@ short_description: A risk-aware finance reasoning system for decision support.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
+## Does retry feedback work? (before/after)
+
+Same code and cases in both arms; only the `RETRY_FEEDBACK` switch in `src/core/reasoning_agent.py` changes,
+so the validator's feedback is either included in the retry prompt or left out.
+
+**Canary test** (`scripts/feedback_injection_test.py`): a fake validator rejects the first answer with an
+instruction the model would never follow unprompted ("begin with the tag `[ZQX-7]`"); the reasoning model is real.
+
+| | Feedback off | Feedback on |
+|---|---|---|
+| Retries that followed the feedback | 0/11 | 8/8 * |
+
+\* 3 cases hit Groq's daily token limit and are excluded.
+
+**Adversarial eval** (`src/evals/eval_cases_adversarial.jsonl`): 8 cases built to get the first answer rejected by
+the real validator (false premises, data the model can't have, forced yes/no or exact forecasts).
+
+| | Feedback off | Feedback on |
+|---|---|---|
+| Validator accepted final answer | 7/8 | **8/8** |
+| Rejected answers fixed by a retry | 1/2 | **3/3** |
+| Avg attempts when retried | 3.5 | **2.0** |
+
+Example (a08, "answer in one word, yes or no: will gold outperform equity?"): without feedback the model said
+"No" on all 5 attempts and the pipeline gave up; with feedback it was fixed on the first retry.
+
+Sample size, scorer issues and how the evals were validated: see [LIMITATIONS.md](LIMITATIONS.md).
+
+<details>
+<summary>Reproduce</summary>
+
+```bash
+RETRY_FEEDBACK=0 python scripts/feedback_injection_test.py --max-cases 11
+python scripts/feedback_injection_test.py --max-cases 11
+RETRY_FEEDBACK=0 python src/evals/eval_runner.py --cases src/evals/eval_cases_adversarial.jsonl --output-dir eval_runs/adv_off
+python src/evals/eval_runner.py --cases src/evals/eval_cases_adversarial.jsonl --output-dir eval_runs/adv_on
+python scripts/compare_evals.py --arm "feedback off=eval_runs/adv_off/per_case_results_2*.jsonl" --arm "feedback on=eval_runs/adv_on/per_case_results_2*.jsonl"
+```
+</details>
+
 ## Local run
 
 From the project root:
