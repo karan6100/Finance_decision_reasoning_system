@@ -13,3 +13,4 @@ altair
 pandas
 streamlit
 pdfplumber
+pytest
