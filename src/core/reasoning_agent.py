@@ -1,5 +1,12 @@
+import os
+
 from LLMs.llm_factory import LLMFactory
 from schema.types import ReasoningInput, ReasonOutput, OverallState
+
+
+# Ablation switch for evals: RETRY_FEEDBACK=0 retries WITHOUT the validator's feedback,
+# so the effect of feedback can be measured on otherwise identical code. Default: on.
+RETRY_FEEDBACK = os.getenv("RETRY_FEEDBACK", "1") != "0"
 
 
 class ReasonAgent:
@@ -12,7 +19,7 @@ class ReasonAgent:
         # Feedback from previous failed attempt
         feedback = ""
         reviews = state.get("valid_reviews") or {}
-        if state.get("valid_status") == "fail" and reviews.get("reason"):
+        if RETRY_FEEDBACK and state.get("valid_status") == "fail" and reviews.get("reason"):
             if not reviews.get("parse_error", False):
                 # prev = (state.get("reasons") or [""])[-1]
                 prev = state.get("reasoning_response", "")

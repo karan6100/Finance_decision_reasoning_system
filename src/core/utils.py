@@ -27,16 +27,12 @@ def contains_family(words, family):
                 return True
     return False
 
-def contains_numeric_amplification(words) -> bool:
+def contains_numeric_amplification(normalized_query: str) -> bool:
     patterns = [
         r"\b\d+x\b",        # 10x, 5x
         r"\b\d+\s*times\b", # 10 times
-        r"\b\d+%\b"         # 100%
     ]
-    for w in words:
-        if any(re.search(p, w) for p in patterns):
-            return True
-    return False
+    return any(re.search(p, normalized_query) for p in patterns)
 
 
 def detect_danger_claim(normalized_query: str) -> bool:
@@ -88,6 +84,23 @@ RECOMMENDATION_KEYWORDS = {
     "allocate",
     "recommend",
 }
+# Forward-looking asks (price levels, future returns, rankings by future
+# performance). A wrong answer here is costly, so they must never take the
+# low-risk basic path, even without "analyze"/"compare" in the wording.
+FORECAST_KEYWORDS = {
+    "forecast",
+    "predict",
+    "prediction",
+    "projection",
+    "outlook",
+    "outperform",
+    "underperform",
+}
+FORECAST_PATTERNS = [
+    r"\bnext\s+(?:\w+\s+)?(?:year|years|month|months|quarter|quarters|decade)\b",
+    r"\b(?:coming|upcoming)\s+(?:\w+\s+)?(?:year|years|month|months|quarter|quarters)\b",
+    r"\bwill\b.*\b(?:return|returns|rise|fall|crash|rally|beat|grow|price|level|go up|go down)\b",
+]
 PERSONALIZATION_PATTERNS = [
     r"\bmy\b",
     r"\bfor me\b",
@@ -99,9 +112,17 @@ PERSONALIZATION_PATTERNS = [
 ]
 
 
+def is_forecast(words: list[str], normalized_query: str) -> bool:
+    if any(w in FORECAST_KEYWORDS for w in words):
+        return True
+    return any(re.search(p, normalized_query) for p in FORECAST_PATTERNS)
+
+
 def detect_intent(words: list[str], normalized_query: str) -> Intent:
     if any(w in RECOMMENDATION_KEYWORDS for w in words):
         return "recommendation"
+    if is_forecast(words, normalized_query):
+        return "analysis"
     if any(w in ANALYSIS_KEYWORDS for w in words):
         return "analysis"
     if any(w in FACTUAL_KEYWORDS for w in words):
