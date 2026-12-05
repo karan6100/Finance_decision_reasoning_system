@@ -40,4 +40,6 @@ class ManagerAgent:
                 confidence_cap=0.8,
                 reasons = profile.reasons+[f" {profile.risk}-risk informational query"]
             )
+
         
+        raise ValueError(f"Unknown risk value: {profile.risk!r}")
