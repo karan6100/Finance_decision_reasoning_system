@@ -90,14 +90,12 @@ def test_reasons_are_appended():
     assert len(decision.reasons) == 2           # manager added exactly one of its own
 
 
-# Known bug, tracked with a strict xfail:
-#   Today an unknown risk value matches none of the ifs, so manager() falls off the end
-#   and returns None. The caller then crashes later with a confusing
-#   "'NoneType' object has no attribute 'route'" (you hit exactly this when risk was
-#   passed positionally). Failing fast with a clear ValueError is the desired behaviour.
-#   Fix: add `raise ValueError(f"Unknown risk: {profile.risk!r}")` at the end of manager(),
-#   then delete this marker (strict=True will fail the suite to remind you).
-@pytest.mark.xfail(reason="manager() returns None for unknown risk instead of raising", strict=True)
+# Regression test (bug fixed 5 Dec):
+#   manager() used to fall off the end and return None for an unknown risk value, so the
+#   caller crashed later with a confusing "'NoneType' object has no attribute 'route'"
+#   (you hit exactly this when risk was passed positionally). manager() now raises
+#   ValueError. This was first written as a strict xfail; once the fix landed it XPASSed,
+#   strict=True failed the suite, and the marker was removed. Now it guards the fix.
 def test_invalid_risk_raises():
     """An unknown risk level must raise ValueError, not silently return None.
 
