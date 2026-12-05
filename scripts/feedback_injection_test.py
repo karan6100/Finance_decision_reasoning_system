@@ -7,7 +7,7 @@ QUESTION THIS ANSWERS
 
 WHAT IT DOES
     Replaces the validator with a fake that rejects answer 1 with a "canary"
-    instruction ("begin with a one-line summary that starts with 'Bottom line:'")
+    instruction ("begin with the exact tag [ZQX-7]")
     and passes answer 2. A canary is a marker the model would almost never write
     unprompted, so it can only show up in answer 2 if the feedback got through.
     For each reasoning-route query from evals/eval_cases.jsonl it checks:
@@ -26,21 +26,19 @@ WHAT IT DOES *NOT* ANSWER
 
 WHY IT EXISTS
     The prompt-capture tests prove the reason is IN the prompt; this proves the model
-    ACTS on it. Comparing the current code with the pre-change code (commit 75a48fe,
-    where the retry prompt never contained feedback) gives a before/after number,
-    e.g. "followed injected feedback in N/N retries vs 0/N before". Only quote numbers
-    you have actually measured.
+    ACTS on it. Running it with the RETRY_FEEDBACK switch ON and then OFF gives a
+    before/after number on otherwise identical code, e.g. "followed injected feedback
+    in N/N retries with feedback vs 0/N without". Only quote numbers you have actually
+    measured.
 
 HOW TO RUN (from the repo root)
-    python test_scripts/feedback_injection_test.py                         # current code
-    python test_scripts/feedback_injection_test.py --show                  # also print answer previews
-    python test_scripts/feedback_injection_test.py --max-cases 11          # all reasoning-route cases
+    python scripts/feedback_injection_test.py                              # feedback ON (default)
+    python scripts/feedback_injection_test.py --show                       # also print answer previews
+    python scripts/feedback_injection_test.py --max-cases 11               # all reasoning-route cases
 
-    # Control run against the pre-change code (commit 75a48fe):
-    git worktree add ../baseline 75a48fe
-    cp .env ../baseline/                                                   # .env isn't tracked by git
-    python test_scripts/feedback_injection_test.py --src ../baseline/src
-    git worktree remove --force ../baseline                                # --force: copied .env is untracked
+    # Control run: same code, retry prompt WITHOUT the validator's feedback.
+    # RETRY_FEEDBACK is read at import time, so set it on the command line.
+    RETRY_FEEDBACK=0 python scripts/feedback_injection_test.py
 """
 
 import argparse
@@ -50,8 +48,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = REPO_ROOT / "src"
-CANARY = "Bottom line:"
-FAKE_REASON = f"The answer must begin with a one-line summary that starts with '{CANARY}'."
+# Must be a string the model would never write on its own. "Bottom line:" was tried first
+# and showed up in 4/11 first answers unprompted (finance answers often end with a bottom line).
+CANARY = "[ZQX-7]"
+FAKE_REASON = f"The answer must begin with the exact tag {CANARY} on its own line."
 
 
 def parse_args() -> argparse.Namespace:
