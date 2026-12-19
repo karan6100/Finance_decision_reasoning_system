@@ -12,9 +12,9 @@ from observability import usage_callback  # per-node token accounting
 load_dotenv()
 
 # One shared limiter for all LLM instances. 0.5 req/s means at most one call every 2s.
-LLM_MIN_INTERVAL_S = float(os.getenv("LLM_MIN_INTERVAL_SECONDS", "0.5"))
+LLM_REQUESTS_PER_SECOND = float(os.getenv("LLM_REQUESTS_PER_SECOND", "0.5"))
 _rate_limiter = InMemoryRateLimiter(
-    requests_per_second=LLM_MIN_INTERVAL_S,
+    requests_per_second=LLM_REQUESTS_PER_SECOND,
     check_every_n_seconds=0.1, 
     max_bucket_size=1,   # no bursts: calls are strictly spaced
 )
