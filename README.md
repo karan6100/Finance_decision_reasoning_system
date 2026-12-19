@@ -189,7 +189,7 @@ Both the dashboard and CLI will pick up new cases automatically.
 
 - **Missing API key** — set `GROQ_API_KEY` or `OPENAI_API_KEY` (or paste it in the dashboard sidebar)
 - **Network blocked** — failed cases are reported with error details; the rest of the run continues
-- **Provider rate-limit errors** — all LLM calls share a rate limiter, set by `LLM_MIN_INTERVAL_SECONDS`. The value is in **requests per second**; the default `0.5` means one call every 2 seconds. Lower it (e.g. `0.25`) to slow calls down further.
+- **Provider rate-limit errors** — all LLM calls share a rate limiter, set by `LLM_REQUESTS_PER_SECOND`; the default `0.5` means one call every 2 seconds. Lower it (e.g. `0.25`) to slow calls down further.
 - **Import/path issue** — use the paths above (`streamlit run src/streamlit_app.py`, `python src/evals/eval_runner.py`)
 - **LLM judge returns non-JSON** — automatic fallback to heuristic scoring with a note in `notes[]`
 
