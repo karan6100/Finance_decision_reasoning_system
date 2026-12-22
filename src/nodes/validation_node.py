@@ -167,7 +167,7 @@ def validation_node(state: OverallState):
                 "max_attempts": max_attempts,
                 "last_reason": last_reason,
             }
-            state["final_response"] = f"Could not provide the output for your query. Reason: {last_reason}"
+            state["final_response"] = f"Could not provide response - Validator max attempts reached"
             state["final"] = True
             return state
 
