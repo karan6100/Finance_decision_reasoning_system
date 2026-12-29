@@ -6,7 +6,7 @@ the internal pipeline state (``schema.types.OverallState``), so internal
 fields can change without breaking API clients.
 """
 
-from typing import Literal, Annotated
+from typing import Literal, Annotated, Any
 from dataclasses import dataclass
 from pydantic import BaseModel, Field
 from schema.types import Route
@@ -61,3 +61,11 @@ class AnalyzeResponse(BaseModel):
     route: Route
     final_response: str
     status: Literal["ok", "needs_clarification", "failed", "refused"]
+
+
+class ErrorResponse(BaseModel):
+
+    request_id: str
+    status: Literal[ "failed"] = "failed" 
+    message: str
+    

@@ -1,11 +1,16 @@
 from fastapi import FastAPI, Request
 import uuid
 from api.mappings import build_response
-from api.schemas import AnalyzeResponse, AnalyzeRequest
+from api.schemas import AnalyzeResponse, AnalyzeRequest, ErrorResponse
 from pipeline import run_finance_pipeline
 import re
+from fastapi.repsonses import JSONResponse
+from api.exceptions import UnexpectedPipelineError, ValidatorUnavailable
+import logging
+import groq, openai
 
 
+logger = logging.get_logger(__name__)
 
 # Accept a client-supplied request id only if it is short and plain:
 # letters, digits, "-" or "_", 1 to 64 characters. Anything else (too long,
@@ -57,3 +62,29 @@ async def add_request_id(request: Request, call_next):
     response.headers["x-request-id"] = request_id
     return response
 
+@app.exception_handler(ValidatorUnavailable)
+def validator_unavailable_handler(request: Request, exc: ValidatorUnavailable):
+
+    body = ErrorResponse(request_id = request.state.request_id,
+                         message = "We couldn't verify an answer right now. Please try again shortly."
+                         )
+    logger.error("Validator_unavailable", extra= {"request_id": request.state.request_id })
+    return JSONResponse(status_code = 503, content= body.model_dump()) # model_dump() is the Pydantic v2 way to convert a model into a dict that JSONResponse can send.
+
+
+@app.exception_handler(UnexpectedPipelineError)
+def unexpected_pipeline_error(request: Request, exc: UnexpectedPipelineError):
+
+    body = ErrorResponse(
+        request_id = request.state.request_id,
+        message = "An internal error occurred while processing your request"
+    )
+
+    logger.error("unexpected_pipeline_error", exc_info= exc, extra= {"request_id": request.state.request_id })
+    return JSONResponse(status_code = 500, content= body.model_dump()) # model_dump() is the Pydantic v2 way to convert a model into a dict that JSONResponse can send.
+
+
+for exc_cls in (groq.RateLimitError, groq.APITimeoutError, groq.APIConnectionError,
+                openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError):
+
+     app.add_exception_handler(exc_cls)
