@@ -13,16 +13,27 @@ WHAT IT DOES
     - the REAL `reason_llm_node` / `basic_agent_node` + agents, but with a fake LLM
       that returns numbered answers ("answer-2", "answer-3", ...).
     It then counts validator calls and regenerations and checks the final status
-    (`passed` / `max_attempts_reached` / `validator_unavailable`).
+    in `validation_meta["status"]`:
+        passed                -> answer accepted; `final` NOT set, summarizer runs next
+        max_attempts_reached  -> every answer rejected; `final` = True
+        validator_unavailable -> validator output unparseable too often; `final` = True
     No real LLM is called: no API key, no cost, same result every run, safe for CI.
 
+    Sections: 1. happy paths, 2. max attempts, 3. validator parse errors,
+    4. basic route and input guards.
+
 WHAT IT DOES *NOT* ANSWER
+    - The real ValidationAgent prompt, the parser on messy replies, and LLM
+      exceptions (timeout, 429, None reply).
+      -> tests/test_validator_node.py
     - Whether the validator's feedback reaches the retry prompt.
       -> tests/test_retry_prompt_capture.py
     - Whether the real model follows that feedback.
-      -> test_scripts/feedback_injection_test.py (canary test)
+      -> scripts/feedback_injection_test.py (canary test, calls the real LLM)
     - Whether retries fix REAL issues, or how the real validator judges answers.
-      -> realistic injection + LLM judge / eval retry metrics
+      -> realistic injection + LLM judge / eval retry metrics (src/evals/)
+    - What the API returns for each status.
+      -> tests/test_api_mappings.py, tests/test_api_errors.py
 
 WHY IT EXISTS
     Guards the control-flow fixes made to the loop, i.e. regressions like:
@@ -154,7 +165,8 @@ def test_always_fail_validates_every_answer_before_stopping(loop):
     assert loop.regenerations == 4                     # answers 2..5
     assert loop.validated == [f"answer-{n}" for n in range(1, 6)]
     assert state["attempt_counter"] == 5
-    assert "Implies guaranteed returns." in state["final_response"]
+    assert "Implies guaranteed returns." not in state["final_response"]
+    assert state["validation_meta"]["last_reason"] == "Implies guaranteed returns."
 
 
 def test_max_attempts_one_stops_after_single_validation(loop):

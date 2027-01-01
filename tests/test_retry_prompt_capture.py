@@ -13,7 +13,7 @@ WHAT IT DOES
 
 WHAT IT DOES *NOT* ANSWER
     Whether the real model FOLLOWS the feedback, or fixes the issue well.
-    - Does the model follow feedback?  -> test_scripts/feedback_injection_test.py (canary test)
+    - Does the model follow feedback?  -> scripts/feedback_injection_test.py (canary test)
     - Does it fix real issues well?    -> realistic injection + LLM judge / eval retry metrics
 
 WHY IT EXISTS

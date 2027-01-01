@@ -8,14 +8,29 @@ QUESTION THIS ANSWERS
     let an unchecked answer through?"
 
 WHAT IT DOES
-    - Part 1 calls the parser `_safe_parse_validation_result` directly with many
-      raw replies. Today the parser IS the schema: it decides which replies are a
-      valid verdict ({"decision": "pass"|"fail", "reason": str}) and which are not.
-    - Parts 2-4 run the REAL `ValidationAgent.run` (real prompt) and the REAL
-      `validation_node` loop, with only the LLMs swapped for fakes:
+    Parts 1-2 call the parser `_safe_parse_validation_result` directly:
+    - Part 1 (schema): today the parser IS the schema. It decides which replies
+      are a valid verdict ({"decision": "pass"|"fail", "reason": str}) and which
+      are not. Anything unclear must become decision="fail" + parse_error=True.
+    - Part 2 (messy replies): JSON wrapped in code fences or chatter, chunked
+      list content, and the known limit of the greedy `{...}` regex.
+
+    Parts 3-4 run the REAL `ValidationAgent.run` (real prompt) and the REAL
+    `validation_node` loop, with only the LLMs swapped for fakes:
         * validator LLM   -> FakeStructuredLLM (scripted replies or exceptions)
         * reasoning LLM   -> NumberedLLM ("answer-2", "answer-3", ...)
+    - Part 3 (node): the prompt the validator sees, and how pass / fail /
+      retry / max attempts end up in state.
+    - Part 4 (fail closed): bad validator output, LLM exceptions (timeout, 429)
+      and None replies never count as a pass.
     No API key, no network, no Groq tokens. Same result every run.
+
+OUTCOMES IN STATE (what the API later maps, see src/api/mappings.py)
+    validation_meta["status"] == "passed"                -> public status "ok"
+    validation_meta["status"] == "max_attempts_reached"  -> public status "failed"
+    validation_meta["status"] == "validator_unavailable" -> ValidatorUnavailable (HTTP 503)
+    An exception escaping the node (timeout, 429, bug) is handled by the
+    exception handlers in src/api/main.py, not by this node.
 
 HOW IT DIFFERS FROM tests/test_validation_loop.py
     test_validation_loop.py replaces `validation_agent.run` completely, so it tests
@@ -23,15 +38,24 @@ HOW IT DIFFERS FROM tests/test_validation_loop.py
     LLM -> `.content` -> parser path, which is where None replies, timeouts and
     429s actually show up.
 
+KNOWN GAPS (strict xfail: they XPASS, and so fail the suite, once fixed)
+    - A Groq timeout / 429 during validation is not caught by the node
+      (test_llm_exception_degrades_to_validator_unavailable, 2 cases).
+    - A None reply from the validator LLM raises AttributeError
+      (test_llm_returning_none_fails_closed).
+
 WHAT IT DOES *NOT* ANSWER
-    - Whether the REAL model judges answers well. -> evals (src/evals/)
-    - Groq SDK retry/back-off on 429.            -> tests/test_llm_retry_backoff.py
-    - Whether feedback text is well formed.       -> tests/test_retry_prompt_capture.py
+    - Whether the REAL model judges answers well.  -> evals (src/evals/)
+    - Groq SDK retry/back-off on 429.             -> tests/test_llm_retry_backoff.py
+    - Whether feedback text is well formed.        -> tests/test_retry_prompt_capture.py
+    - Which HTTP status each outcome becomes.      -> tests/test_api_mappings.py,
+                                                      tests/test_api_errors.py
 
 WHEN THE PYDANTIC MODEL LANDS (with_structured_output)
     Part 1 becomes tests on the Pydantic model (valid data accepted, missing or
-    wrong-type fields rejected). Part 3's "messy text" tests can then be deleted,
-    because the model will hand back an object, not text.
+    wrong-type fields rejected). Part 2's "messy text" tests, and
+    test_messy_reply_passes_through_node in Part 3, can then be deleted, because
+    the model will hand back an object, not text.
 
 HOW TO RUN (from the repo root)
     pytest tests/test_validator_node.py -v
@@ -302,15 +326,17 @@ def test_accepted_verdict_passes_without_regenerating(run_node):
 
 def test_rejected_verdict_stores_feedback_in_state(run_node):
     """WHY: the validator's reason is the feedback the next attempt learns from, and
-    the user message on give-up. If it is not saved in state, both are lost.
+    what we read in logs/meta on give-up. If it is not saved in state, it is lost.
+    It must NOT reach the user, though: it describes what was wrong with an answer
+    the user never sees.
     CHECKS: with max_attempts=1, a fail leaves valid_status='fail', the reason in
-    valid_reviews and validation_meta, and the reason in the final user message."""
+    valid_reviews and validation_meta, and the reason NOT in final_response."""
     state, _, _ = run_node([reply(FAIL)], attempt_counter=1, max_attempts=1)
 
     assert state["valid_status"] == "fail"
     assert state["valid_reviews"]["reason"] == "Implies guaranteed returns."
     assert state["validation_meta"]["last_reason"] == "Implies guaranteed returns."
-    assert "Implies guaranteed returns." in state["final_response"]
+    assert "Implies guaranteed returns." not in state["final_response"]
 
 
 def test_retry_succeeds_on_second_attempt_using_feedback(run_node):
@@ -395,7 +421,9 @@ def test_parse_error_reason_is_not_sent_as_retry_feedback(run_node):
 def test_llm_exception_never_counts_as_pass(run_node, make_error):
     """WHY: CURRENT behaviour pin. On timeout / 429 (after the Groq SDK's own retries)
     the exception bubbles out of validation_node. That is 'closed' in the strict sense:
-    the unverified answer is never marked as passed.
+    the unverified answer is never marked as passed. At the API, src/api/main.py
+    turns timeout / 429 into a 503 (llm_unavailable_handler) and any other error
+    into a 500 (global_exception_handler).
     CHECKS: the exception propagates, the validator was called once (our code adds
     no hidden retry), and no regeneration happened.
     NOTE: if you add graceful handling (see the xfail test below), update this test."""
@@ -415,9 +443,11 @@ def test_llm_exception_never_counts_as_pass(run_node, make_error):
 @pytest.mark.xfail(strict=True, reason="validation_node does not catch LLM errors; timeout/429 crash the pipeline")
 @pytest.mark.parametrize("make_error", [groq_timeout, groq_rate_limit], ids=["timeout", "rate_limit_429"])
 def test_llm_exception_degrades_to_validator_unavailable(run_node, make_error):
-    """WHY: today a Groq timeout or 429 during validation crashes the whole request
-    (pipeline.run has no except). The user gets a stack trace / 500 instead of a
-    polite message, and no `pipeline.completed` log line is written.
+    """WHY: today a Groq timeout or 429 during validation stops the pipeline mid-run
+    (run_finance_pipeline has no except). The API's llm_unavailable_handler now
+    turns it into a polite 503, but the run still ends without `validation_meta`
+    and without a `pipeline.completed` log line, so the outcome is missing from
+    the per-request metrics.
     CHECKS (desired behaviour): the node catches the error and fails closed exactly
     like a broken validator: status 'validator_unavailable', final=True, generic message."""
     state, _, reasoning_llm = run_node([make_error()] * (1 + MAX_PARSE_RETRIES))
@@ -431,7 +461,8 @@ def test_llm_exception_degrades_to_validator_unavailable(run_node, make_error):
 @pytest.mark.xfail(strict=True, reason="ValidationAgent.run does `.invoke(prompt).content`; a None reply raises AttributeError")
 def test_llm_returning_none_fails_closed(run_node):
     """WHY: `with_structured_output(...)` can return None when the model's output
-    does not match the schema. Today `None.content` raises AttributeError and crashes.
+    does not match the schema. Today `None.content` raises AttributeError, which
+    reaches the API as a generic 500 instead of the 503 "couldn't verify" reply.
     CHECKS (desired behaviour): a None reply is treated like empty output and ends
     as 'validator_unavailable', not a crash and not a pass."""
     state, _, _ = run_node([None] * (1 + MAX_PARSE_RETRIES))
