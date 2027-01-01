@@ -1,6 +1,8 @@
 langchain_core
 langchain_groq
 langchain_openai
+groq
+openai
 faiss-cpu
 streamlit
 ipykernel
