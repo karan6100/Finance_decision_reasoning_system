@@ -7,17 +7,10 @@ HTTP status, the ErrorResponse body, and the x-request-id header.
 
 import httpx
 import groq
-import pytest
-from fastapi.testclient import TestClient
-
 from api.main import app
+import pytest
 
 
-@pytest.fixture
-def client():
-    # raise_server_exceptions=False: without it, TestClient re-raises
-    # unhandled errors in the test instead of returning the 500 response.
-    return TestClient(app, raise_server_exceptions=False)
 
 
 def assert_error_shape(response, expected_code):
