@@ -15,6 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
+from api.main import app
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
@@ -56,3 +58,12 @@ def fake_llm() -> FakeLLM:
 def real_get_llm():
     """The UNPATCHED LLMFactory.get_llm (builds real client objects; makes no network call)."""
     return _REAL_GET_LLM
+
+@pytest.fixture
+def client():
+    """TestClient shared by all API tests.
+
+    raise_server_exceptions=False: return the 500 response instead of
+    re-raising unhandled errors inside the test.
+    """
+    return TestClient(app, raise_server_exceptions=False)
