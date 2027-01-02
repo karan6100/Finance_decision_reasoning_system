@@ -16,3 +16,6 @@ pandas
 streamlit
 pdfplumber
 pytest
+fastapi
+uvicorn
+httpx
