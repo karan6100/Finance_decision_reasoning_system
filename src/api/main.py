@@ -10,7 +10,7 @@ This module builds the FastAPI app and wires up:
   code, without leaking internal details to the client.
 """
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 import uuid
 from api.mappings import build_response
 from api.schemas import AnalyzeResponse, AnalyzeRequest, ErrorResponse
@@ -37,6 +37,12 @@ app = FastAPI(title="Finance Decision Reasoning API")
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
+
+@app.get("/health", status_code= status.HTTP_200_OK)
+async def health_check():
+
+    return {"status": "ok", "version": "1.0.0"}
 
 @app.post("/analyze", response_model= AnalyzeResponse)
 def analyze(req: AnalyzeRequest, request: Request)-> AnalyzeResponse:
